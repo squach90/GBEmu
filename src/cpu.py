@@ -27,7 +27,8 @@ class CPU:
         # Screen
         self.screenWidth = 160
         self.screenHeight = 144
-        self.frameBuffer = [0] * (self.screenHeight * self.screenWidth)
+        # 🔧 FIX: Initialiser avec des tuples RGB au lieu de 0
+        self.frameBuffer = [(255, 255, 255)] * (self.screenHeight * self.screenWidth)
 
         # Timer Registers
         self.timeDIV = 0
@@ -36,6 +37,7 @@ class CPU:
         self.timeTAC = 0
 
         self.IME = 1
+        self.enable_ime_after_next = False
 
         self.CPU_Frequency = 4194304.0
         self.T_STATE_DURATION = 1.0 / self.CPU_Frequency
@@ -71,7 +73,7 @@ class CPU:
         # Fetch
         opcode = self.read(self.PC)
         self.PC = (self.PC + 1) & 0xFFFF
-        cycles_spent = 4 
+        cycles_spent = 4
 
         # Decode and Execute
 
@@ -111,6 +113,47 @@ class CPU:
                 self.PC = (self.PC + 1) & 0xFFFF
                 print(f"LD B, d8 → B=0x{self.B:02X}")
             
+            case (0x07):
+                carry = (self.A >> 7) & 1  # sauvegarde du bit 7
+                self.A = ((self.A << 1) & 0xFF) | carry  # rotation circulaire
+                # Met à jour les flags
+                self.F = 0  # reset tous
+                if carry:
+                    self.F |= 0x10  # C = 1
+                print(f"RLCA → A=0x{self.A:02X}, C={carry}")
+            
+            case (0x09):
+                HL = (self.H << 8) | self.L
+                BC = (self.B << 8) | self.C
+                result = HL + BC
+
+                self.F = (self.F & 0x80)
+                
+                if ((HL & 0x0FFF) + (BC & 0x0FFF)) > 0x0FFF:
+                    self.F |= 0x20  # H = 1
+                if result > 0xFFFF:
+                    self.F |= 0x10  # C = 1
+
+                HL = result & 0xFFFF
+                self.H = (HL >> 8) & 0xFF
+                self.L = HL & 0xFF
+
+                print(f"ADD HL, BC → HL=0x{HL:04X}, F=0x{self.F:02X}")
+
+            
+            case (0x0B):
+                BC = ((self.B << 8) | self.C) - 1
+                BC &= 0xFFFF  # garde la valeur sur 16 bits
+                self.B = (BC >> 8) & 0xFF
+                self.C = BC & 0xFF
+                print(f"DEC BC → BC=0x{BC:04X}")
+
+
+            case (0x0C):
+                self.C += 1
+                self.C &= 0xFF
+                print(f"INC C → C=0x{self.C:02X}")
+
             case (0x0D):
                 self.C -= 1
                 self.C &= 0xFF
@@ -262,6 +305,11 @@ class CPU:
                 self.PC = (self.PC + 1) & 0xFFFF
                 print(f"LD (HL), d8 → HL=0x{HL:04X}")
             
+            case (0x37):
+                self.F = (self.F & 0x80) | 0x10
+                print(f"SCF → F=0x{self.F:02X}")
+
+            
             case (0x39):
                 HL = (self.H << 8) | self.L
                 result = HL + self.SP
@@ -324,6 +372,13 @@ class CPU:
                 if self.A == 0:
                     self.F |= 0x80  # Z flag
                 print(f"AND A, C → A=0x{self.A:02X}, F=0x{self.F:02X}")
+            
+            case (0xA7):
+                self.A &= self.A
+                self.F = 0b00100000  # H=1, N=0, C=0
+                if self.A == 0:
+                    self.F |= 0x80  # Z = 1
+                print(f"AND A → A=0x{self.A:02X}, F=0x{self.F:02X}")
 
 
             case (0xAF):
@@ -339,6 +394,17 @@ class CPU:
                     self.F |= 0x80  # Z = 1 if result = 0
                 print(f"OR C → A=0x{self.A:02X}, F=0x{self.F:02X}")
             
+            case (0xC0):
+                if (self.F & 0x80) == 0:  # Z flag = 0 ?
+                    low = self.memory[self.SP]
+                    self.SP = (self.SP + 1) & 0xFFFF
+                    high = self.memory[self.SP]
+                    self.SP = (self.SP + 1) & 0xFFFF
+                    self.PC = (high << 8) | low
+                    print(f"RET NZ → PC=0x{self.PC:04X}, SP=0x{self.SP:04X}")
+                else:
+                    print("RET NZ → condition not met")
+
             case (0xC1):
                 if self.SP < 0 or self.SP + 1 >= 0x10000:
                     raise Exception(f"SP out of range: 0x{self.SP:04X}")
@@ -382,6 +448,18 @@ class CPU:
                 self.SP = (self.SP - 1) & 0xFFFF
                 self.memory[self.SP] = self.C  # Low byte
                 print(f"PUSH BC → SP=0x{self.SP:04X}, B=0x{self.B:02X}, C=0x{self.C:02X}")
+            
+            case (0xC8):  # RET Z
+                if (self.F & 0x80) != 0:  # Z flag = 1 ?
+                    low = self.read(self.SP)
+                    self.SP = (self.SP + 1) & 0xFFFF
+                    high = self.read(self.SP)
+                    self.SP = (self.SP + 1) & 0xFFFF
+                    self.PC = (high << 8) | low
+                    print(f"RET Z → PC=0x{self.PC:04X}, SP=0x{self.SP:04X}")
+                else:
+                    print("RET Z → condition false, no jump")
+
           
             case (0xC9):  # RET
                 if self.SP < 0 or self.SP + 1 >= 0x10000:
@@ -408,11 +486,18 @@ class CPU:
 
                 self.PC = addr & 0xFFFF
                 print(f"CALL 0x{addr:04X} → SP=0x{self.SP:04X}")
+            
+            case (0xD5):
+                self.SP = (self.SP - 1) & 0xFFFF
+                self.memory[self.SP] = self.D  # High byte
+                self.SP = (self.SP - 1) & 0xFFFF
+                self.memory[self.SP] = self.E  # Low byte
+                print(f"PUSH DE → SP=0x{self.SP:04X}, D=0x{self.D:02X}, E=0x{self.E:02X}")
 
 
                             
             case (0xD8):
-                if self.F & 0x10:
+                if (self.F & 0x10) != 0:  # C flag = 1 ?
                     low = self.read(self.SP)
                     self.SP += 1
                     high = self.read(self.SP)
@@ -435,6 +520,11 @@ class CPU:
                 self.H = self.memory[self.SP]
                 self.SP += 1
                 print(f"POP HL → HL=0x{self.H:02X}{self.L:02X}, SP=0x{self.SP:04X}")
+            
+            case (0xE2):
+                addr = 0xFF00 + self.C
+                self.memory[addr] = self.A
+                print(f"LD (0xFF00 + C), A → memory[0x{addr:04X}] = 0x{self.A:02X}")
             
             case (0xE5):
                 self.SP -= 1
@@ -478,7 +568,6 @@ class CPU:
                 self.SP += 1
                 print(f"POP AF → AF=0x{self.A:02X}{self.F:02X}, SP=0x{self.SP:04X}")
 
-
             case (0xF3):
                 self.IME = 0
                 print("DI → Interrupts disabled")
@@ -497,6 +586,10 @@ class CPU:
                 self.PC = (self.PC + 2) & 0xFFFF
                 self.A = self.memory[addr]
                 print(f"LD A, (0x{addr:04X}) → A=0x{self.A:02X}")
+            
+            case (0xFB):
+                self.enable_ime_after_next = True
+                print("EI → IME will be enabled after next instruction")
 
                             
             case (0xFE):
@@ -544,43 +637,64 @@ class CPU:
         
         time.sleep(time_to_sleep) 
 
-        return True
+        if self.enable_ime_after_next:
+            self.IME = 1
+            self.enable_ime_after_next = False
+            # debug
+            print("IME enabled (EI effect applied)")
+
+        if self.IME:
+            IF = self.memory[0xFF0F]
+            IE = self.memory[0xFFFF]
+            pending = IF & IE
+            if pending:
+                for i in range(5):
+                    mask = 1 << i
+                    if pending & mask:
+                        self.memory[0xFF0F] = IF & (~mask) & 0xFF
+                        self.SP = (self.SP - 1) & 0xFFFF
+                        self.memory[self.SP] = (self.PC >> 8) & 0xFF  # high
+                        self.SP = (self.SP - 1) & 0xFFFF
+                        self.memory[self.SP] = self.PC & 0xFF         # low
+                        self.IME = 0
+                        self.PC = 0x40 + (i * 8)
+                        print(f"Interrupt {i} serviced → vector=0x{self.PC:04X}, SP=0x{self.SP:04X}")
+                        break
+
+
+        return cycles_spent
 
 
 # --- Test/Main ---
-from ppu import PPU
+# from ppu import PPU
 from window import GameBoyWindow
 
 
 cpu = CPU() 
-window = GameBoyWindow(cpu, scale=4)
-ppu = PPU(cpu) 
+# window = GameBoyWindow(cpu, scale=4)
+# ppu = PPU(cpu) 
 
 
-cpu.ppu = ppu
+# cpu.ppu = ppu
 
 cpu.load_program("../roms/Tetris.gb")
 cpu.disable_boot_rom()
 
+
 # ppu.test()
 
 running = True
-CYCLES_PER_FRAME = 70224 # (4194304 / 60 FPS)
+CYCLES_PER_FRAME = 70224  # (4194304 / 60 FPS)
 
 while running:
-    window.handle_input()
+    # window.handle_input()
     cycles_this_frame = 0
     
     while cycles_this_frame < CYCLES_PER_FRAME:
-        cycles = cpu.emulation_cycle() 
-
-        if not cycles:
-            running = False
-            break
-
+        cycles = cpu.emulation_cycle()  # 🔧 FIX: Maintenant retourne un nombre
         cycles_this_frame += cycles
 
-    window.render_frame()
+    # window.render_frame()
 
 pygame.quit()
 sys.exit()
