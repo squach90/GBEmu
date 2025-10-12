@@ -5,3 +5,4 @@ src/test.gb
 src/01-special.gb
 src/02-interrupts.gb
 roms/
+src/__pycache__

@@ -1,6 +1,11 @@
+import pygame
+import sys
+import time 
+
 class CPU:
-    def __init__(self):
+    def __init__(self, ppu=None):
         self.initialize()
+        self.ppu = ppu
 
     def initialize(self):
         # 64Kb
@@ -31,6 +36,9 @@ class CPU:
         self.timeTAC = 0
 
         self.IME = 1
+
+        self.CPU_Frequency = 4194304.0
+        self.T_STATE_DURATION = 1.0 / self.CPU_Frequency
 
         # Joypad
         self.keys = {
@@ -63,6 +71,7 @@ class CPU:
         # Fetch
         opcode = self.read(self.PC)
         self.PC = (self.PC + 1) & 0xFFFF
+        cycles_spent = 4 
 
         # Decode and Execute
 
@@ -246,6 +255,12 @@ class CPU:
                 self.H = HL >> 8
                 self.L = HL & 0xFF
                 print(f"LD (HL-), A → HL=0x{HL:02X}")
+            
+            case (0x36):
+                HL = (self.H << 8) | self.L
+                self.memory[HL] = self.read(self.PC)
+                self.PC = (self.PC + 1) & 0xFFFF
+                print(f"LD (HL), d8 → HL=0x{HL:04X}")
             
             case (0x39):
                 HL = (self.H << 8) | self.L
@@ -480,7 +495,6 @@ class CPU:
                 high = self.read(self.PC + 1)
                 addr = (high << 8) | low
                 self.PC = (self.PC + 2) & 0xFFFF
-#
                 self.A = self.memory[addr]
                 print(f"LD A, (0x{addr:04X}) → A=0x{self.A:02X}")
 
@@ -523,19 +537,50 @@ class CPU:
                 print(f"Unknown opcode: 0x{opcode:X}")
                 return False
         
+        if self.ppu: # S'assurer que le PPU est initialisé
+            self.ppu.step(cycles_spent)
+        
+        time_to_sleep = cycles_spent * self.T_STATE_DURATION
+        
+        time.sleep(time_to_sleep) 
+
         return True
 
-# --- Test ---
-cpu = CPU()
-cpu.load_program("02-interrupts.gb")
 
-# Emulate end boot
+# --- Test/Main ---
+from ppu import PPU
+from window import GameBoyWindow
+
+
+cpu = CPU() 
+window = GameBoyWindow(cpu, scale=4)
+ppu = PPU(cpu) 
+
+
+cpu.ppu = ppu
+
+cpu.load_program("../roms/Tetris.gb")
 cpu.disable_boot_rom()
 
-# Reading of nintendo logo
-data = [hex(cpu.read(addr)) for addr in range(0x104, 0x134)]
-print(data)
+# ppu.test()
 
 running = True
+CYCLES_PER_FRAME = 70224 # (4194304 / 60 FPS)
+
 while running:
-    running = cpu.emulation_cycle() # Stop if unknow opcode
+    window.handle_input()
+    cycles_this_frame = 0
+    
+    while cycles_this_frame < CYCLES_PER_FRAME:
+        cycles = cpu.emulation_cycle() 
+
+        if not cycles:
+            running = False
+            break
+
+        cycles_this_frame += cycles
+
+    window.render_frame()
+
+pygame.quit()
+sys.exit()
