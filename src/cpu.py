@@ -49,10 +49,9 @@ class CPU:
         with open(filename, "rb") as f:
             program = f.read()
         for i, b in enumerate(program):
-            self.memory[i] = b  # ✅ Starts at 0x0000 (cartridge base)
+            self.memory[i] = b
 
     def read(self, addr):
-        # ✅ Handles boot ROM correctly
         if self.boot_rom_enabled and addr < 0x100:
             return self.boot_rom[addr]
         return self.memory[addr]
@@ -73,11 +72,11 @@ class CPU:
                 pass
             
             case (0x01):
-                low = self.read(self.PC)       # Octet bas (C)
-                high = self.read(self.PC + 1)  # Octet haut (B)
+                low = self.read(self.PC)       # C
+                high = self.read(self.PC + 1)  # B
                 self.C = low
                 self.B = high
-                self.PC = (self.PC + 2) & 0xFFFF  # ou toute autre modification
+                self.PC = (self.PC + 2) & 0xFFFF 
                 print(f"LD BC, d16 → BC={self.B:02X}{self.C:02X} (B=0x{self.B:02X}, C=0x{self.C:02X})")
 
                     
@@ -100,7 +99,7 @@ class CPU:
             
             case (0x06):
                 self.B = self.read(self.PC)
-                self.PC = (self.PC + 1) & 0xFFFF  # ou toute autre modification
+                self.PC = (self.PC + 1) & 0xFFFF
                 print(f"LD B, d8 → B=0x{self.B:02X}")
             
             case (0x0D):
@@ -141,11 +140,11 @@ class CPU:
                 print(f"INC D → D=0x{self.D:02X}")
             
             case (0x18):
-                offset = self.read(self.PC)     # lire l’octet suivant
+                offset = self.read(self.PC)
                 self.PC = (self.PC + 1) & 0xFFFF
-                if offset >= 0x80:               # valeur négative ?
+                if offset >= 0x80:
                     offset -= 0x100
-                self.PC = (self.PC + offset) & 0xFFFF                # ajouter l’offset signé
+                self.PC = (self.PC + offset) & 0xFFFF
                 print(f"JR {offset:+} → PC=0x{self.PC:04X}")
             
             case (0x1C):
@@ -206,7 +205,7 @@ class CPU:
             case (0x28):
                 offset = self.read(self.PC)
                 self.PC = (self.PC + 1) & 0xFFFF
-                if (self.F & 0x80) != 0:  # si Z == 1
+                if (self.F & 0x80) != 0:  # if Z == 1
                     if offset >= 0x80:
                         offset -= 0x100
                     self.PC = (self.PC + offset) & 0xFFFF
@@ -318,12 +317,11 @@ class CPU:
                 print(f"XOR A, A → A={self.A:04X}")
             
             case (0xB1):
-                self.A |= self.C  # OU logique entre A et C
-                # Met à jour les flags
-                self.F = 0        # Reset tous les flags
+                self.A |= self.C  # OR A, C
+                # Flags Updates
+                self.F = 0        # Flags Reset
                 if self.A == 0:
-                    self.F |= 0x80  # Z = 1 si résultat = 0
-                # N, H, C sont toujours 0 après OR
+                    self.F |= 0x80  # Z = 1 if result = 0
                 print(f"OR C → A=0x{self.A:02X}, F=0x{self.F:02X}")
             
             case (0xC1):
@@ -364,7 +362,6 @@ class CPU:
 
                             
             case (0xC5):
-                # PUSH BC sur la pile (little-endian)
                 self.SP = (self.SP - 1) & 0xFFFF
                 self.memory[self.SP] = self.B  # High byte
                 self.SP = (self.SP - 1) & 0xFFFF
@@ -389,7 +386,6 @@ class CPU:
                 addr = (high << 8) | low
                 self.PC = (self.PC + 2) & 0xFFFF
 
-                # Pousser PC sur la pile
                 self.SP = (self.SP - 1) & 0xFFFF
                 self.memory[self.SP] = (self.PC >> 8) & 0xFF  # High
                 self.SP = (self.SP - 1) & 0xFFFF
@@ -433,11 +429,10 @@ class CPU:
                 print(f"PUSH HL → SP=0x{self.SP:04X}, H=0x{self.H:02X}, L=0x{self.L:02X}")
             
             case (0xE6):
-                d8 = self.read(self.PC)   # lire l’octet immédiat
+                d8 = self.read(self.PC) # Read the next octets
                 self.PC = (self.PC + 1) & 0xFFFF
                 self.A &= d8              # A = A AND d8
 
-                # Mise à jour des flags
                 self.F = 0b00100000       # H=1, N=0, C=0
                 if self.A == 0:
                     self.F |= 0x80        # Z=1 si A=0
@@ -485,21 +480,21 @@ class CPU:
                 high = self.read(self.PC + 1)
                 addr = (high << 8) | low
                 self.PC = (self.PC + 2) & 0xFFFF
-
-                self.A = self.memory[addr]  # <- lire la mémoire, pas écrire
+#
+                self.A = self.memory[addr]
                 print(f"LD A, (0x{addr:04X}) → A=0x{self.A:02X}")
 
                             
             case (0xFE):
-                d8 = self.read(self.PC)   # lis la valeur à l'adresse PC
+                d8 = self.read(self.PC)
                 self.PC = (self.PC + 1) & 0xFFFF
                 result = self.A - d8
-                # Met à jour le flag Z
+                
                 if result & 0xFF == 0:
                     self.F |= 0x80        # Z = 1
                 else:
                     self.F &= 0x7F        # Z = 0
-                # Autres flags N=1, H et C selon A-d8
+
                 self.F |= 0x40            # N=1
                 if (self.A & 0xF) < (d8 & 0xF):
                     self.F |= 0x20        # H=1
@@ -534,13 +529,13 @@ class CPU:
 cpu = CPU()
 cpu.load_program("02-interrupts.gb")
 
-# Simule fin du boot
+# Emulate end boot
 cpu.disable_boot_rom()
 
-# Lecture du logo Nintendo depuis la ROM
+# Reading of nintendo logo
 data = [hex(cpu.read(addr)) for addr in range(0x104, 0x134)]
 print(data)
 
 running = True
 while running:
-    running = cpu.emulation_cycle()  # s'arrête si un opcode inconnu
+    running = cpu.emulation_cycle() # Stop if unknow opcode
