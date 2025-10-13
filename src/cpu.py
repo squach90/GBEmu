@@ -660,41 +660,37 @@ class CPU:
                         self.PC = 0x40 + (i * 8)
                         print(f"Interrupt {i} serviced → vector=0x{self.PC:04X}, SP=0x{self.SP:04X}")
                         break
-
+        
+        if self.ppu:
+            self.ppu.step(cycles_spent)
 
         return cycles_spent
 
 
-# --- Test/Main ---
+# # --- Test/Main ---
 # from ppu import PPU
-from window import GameBoyWindow
+# from window import GameBoyWindow
 
 
-cpu = CPU() 
-# window = GameBoyWindow(cpu, scale=4)
-# ppu = PPU(cpu) 
-
-
+# cpu = CPU()
+# ppu = PPU(cpu)
 # cpu.ppu = ppu
 
-cpu.load_program("../roms/Tetris.gb")
-cpu.disable_boot_rom()
+# cpu.load_program("../roms/Tetris.gb")
+# cpu.disable_boot_rom()
 
+# running = True
+# CYCLES_PER_FRAME = 70224
 
-# ppu.test()
+# while running:
+#     cycles_this_frame = 0
+#     while cycles_this_frame < CYCLES_PER_FRAME:
+#         cycles = cpu.emulation_cycle()
+#         cycles_this_frame += cycles
+#         time.sleep(0.001)  # import time
+#         ppu.step(cycles)
+#         value = cpu.memory[0xFF40]
+#         print("LCDC:", hex(value))
 
-running = True
-CYCLES_PER_FRAME = 70224  # (4194304 / 60 FPS)
-
-while running:
-    # window.handle_input()
-    cycles_this_frame = 0
-    
-    while cycles_this_frame < CYCLES_PER_FRAME:
-        cycles = cpu.emulation_cycle()  # 🔧 FIX: Maintenant retourne un nombre
-        cycles_this_frame += cycles
-
-    # window.render_frame()
-
-pygame.quit()
-sys.exit()
+#     # Ici tu pourrais appeler une fonction d’affichage
+#     # ex : draw_frame(ppu.framebuffer)
