@@ -63,10 +63,6 @@ class PPU:
         self.cpu.memory[0xFF44] = self.ly
 
     def draw_scanline(self):
-        """
-        Dessine la ligne LY du background dans le frame buffer.
-        Pour l'instant, on utilise des tiles aléatoires pour test.
-        """
         # Tile map de fond à 0x9800 (juste un exemple)
         tile_map_addr = 0x1800  # VRAM offset pour simplifier
 
