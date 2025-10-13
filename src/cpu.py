@@ -634,8 +634,6 @@ class CPU:
             self.ppu.step(cycles_spent)
         
         time_to_sleep = cycles_spent * self.T_STATE_DURATION
-        
-        time.sleep(time_to_sleep) 
 
         if self.enable_ime_after_next:
             self.IME = 1
@@ -660,9 +658,6 @@ class CPU:
                         self.PC = 0x40 + (i * 8)
                         print(f"Interrupt {i} serviced → vector=0x{self.PC:04X}, SP=0x{self.SP:04X}")
                         break
-        
-        if self.ppu:
-            self.ppu.step(cycles_spent)
 
         return cycles_spent
 
