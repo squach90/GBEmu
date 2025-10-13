@@ -65,9 +65,72 @@ class CPU:
         if self.boot_rom_enabled and addr < 0x100:
             return self.boot_rom[addr]
         return self.memory[addr]
+    
+    def write(self, addr, value):
+        value &= 0xFF
+        
+        # 0x8000 - 0x9FFF: VRAM
+        if 0x8000 <= addr <= 0x9FFF:
+            self.memory[addr] = value
+        
+        # 0xFE00 - 0xFE9F: OAM
+        elif 0xFE00 <= addr <= 0xFE9F:
+            self.memory[addr] = value
+            
+        # 0xFF00 - 0xFF7F: I/O Registers (LCDC, LY, etc.)
+        elif 0xFF00 <= addr <= 0xFF7F:
+            if addr == 0xFF44: # LY is read-only
+                pass
+            else:
+                self.memory[addr] = value
+                
+        else:
+            # Pour la ROM et la WRAM, on écrit directement dans self.memory (simplifié)
+            self.memory[addr] = value
 
     def disable_boot_rom(self):
         self.boot_rom_enabled = False
+
+    def execute_cb_instruction(self, cb_opcode):
+    
+        # 0x40 - 0x7F : Instructions BIT (Tester un bit)
+        if 0x40 <= cb_opcode <= 0x7F:
+            
+            # Le format est BIT b, r/ (HL)
+            bit_index = (cb_opcode >> 3) & 0x07 # b = bit (0 à 7)
+            register_code = cb_opcode & 0x07      # r = registre (0 à 7, où 6 = (HL))
+            
+            target_value = 0
+            
+            # 0 à 5, 7 = Registres B, C, D, E, H, L, A
+            if register_code == 0x00: target_value = self.B
+            elif register_code == 0x01: target_value = self.C
+            elif register_code == 0x02: target_value = self.D
+            elif register_code == 0x03: target_value = self.E
+            elif register_code == 0x04: target_value = self.H
+            elif register_code == 0x05: target_value = self.L
+            elif register_code == 0x07: target_value = self.A
+                
+            # 6 = (HL) (lecture de la mémoire)
+            elif register_code == 0x06:
+                HL = (self.H << 8) | self.L
+                target_value = self.read(HL)
+                
+            # Tester le bit
+            bit_test = (target_value >> bit_index) & 1
+            
+            # Mettre à jour les drapeaux
+            self.F &= 0x10 # Réinitialiser Z, N, H. (Laisser C intact)
+            if bit_test == 0:
+                self.F |= 0x80 # Z = 1 (Résultat = 0)
+            self.F |= 0x20 # H = 1 (Half Carry)
+            # N = 0 (Flag de soustraction)
+            
+            # Coût en cycles
+            if register_code == 0x06:
+                self.cycles_spent = 16
+            else:
+                self.cycles_spent = 8
     
     def emulation_cycle(self):
         # Fetch
@@ -191,6 +254,19 @@ class CPU:
                 self.F &= 0xEF      # N = 0
                 print(f"INC D → D=0x{self.D:02X}")
             
+            case (0x17):
+                old_bit_7 = (self.A >> 7) & 1
+                old_C = (self.F >> 4) & 1
+                                
+                self.A = (self.A << 1) | old_C
+                self.A &= 0xFF                                 
+                self.F = 0
+                if old_bit_7 == 1:
+                    self.F |= 0x10
+                    
+                print(f"RLA → A=0x{self.A:02X}, Flags=0x{self.F:02X}")
+                cycles_spent = 4 
+            
             case (0x18):
                 offset = self.read(self.PC)
                 self.PC = (self.PC + 1) & 0xFFFF
@@ -198,6 +274,12 @@ class CPU:
                     offset -= 0x100
                 self.PC = (self.PC + offset) & 0xFFFF
                 print(f"JR {offset:+} → PC=0x{self.PC:04X}")
+            
+            case (0x1A):
+                addr = (self.D << 8) | self.E
+                self.A = self.read(addr)
+                print(f"LD A, (DE) → A=0x{self.A:02X}, addr=0x{addr:04X}")
+                cycles_spent = 8
             
             case (0x1C):
                 self.E = (self.E + 1) & 0xFF  # stay on 8 bits
@@ -343,6 +425,10 @@ class CPU:
                 self.B = self.A
                 print(f"LD B, A → B=0x{self.B:02X}")
             
+            case (0x4F):
+                self.C = self.A
+                print(f"LD C, A → C=0x{self.C:02X}")
+
             case (0x69):
                 self.L = self.C
                 print(f"LD L, C → L=0x{self.L:02X}")
@@ -472,6 +558,14 @@ class CPU:
 
                 self.PC = ((high_byte << 8) | low_byte) & 0xFFFF
                 print(f"RET → PC=0x{self.PC:04X}, SP=0x{self.SP:04X}")
+            
+            case (0xCB):
+                cb_opcode = self.read(self.PC)
+                self.PC = (self.PC + 1) & 0xFFFF
+                cycles_spent = 8 # La plupart des instructions CB prennent au moins 8 cycles
+
+                # Exécuter l'instruction CB
+                self.execute_cb_instruction(cb_opcode)
 
             case (0xCD):
                 low = self.read(self.PC)
