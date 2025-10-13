@@ -2,12 +2,12 @@ import pygame
 import sys
 # Assurez-vous que les classes CPU et PPU sont accessibles (soit importées, soit dans ce fichier)
 from cpu import CPU 
-from ppu import PPU 
+# from ppu import PPU 
 
 # --- Initialisation ---
 cpu = CPU()
-ppu = PPU(cpu)
-cpu.ppu = ppu
+# ppu = PPU(cpu)
+# cpu.ppu = ppu
 
 # 🔑 NOTE: Assurez-vous que le chemin vers votre ROM est correct
 cpu.load_program("../roms/Tetris.gb")
